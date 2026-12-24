@@ -57,6 +57,19 @@
   #flash.go { animation: flashOut 1.5s cubic-bezier(.16,.84,.3,1) forwards; }
   @keyframes flashOut { 0% { opacity: 0; transform: scale(.72); }
     14% { opacity: 1; } 100% { opacity: 0; transform: scale(1.28); } }
+  /* WebGL particle layer under the 2D scene (ground/trunk/ornaments
+     stay in 2D above it); pointer events belong to #scene */
+  #glScene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1;
+    display: block; pointer-events: none;
+    animation: sceneIn 2.4s cubic-bezier(.22,1,.36,1) backwards; }
+  #fpsBadge { position: fixed; z-index: 12; left: 14px;
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    padding: 4px 10px; border-radius: 999px; pointer-events: none;
+    border: 1px solid rgba(140,210,255,.4); background: rgba(4,18,44,.55);
+    color: #bfe6ff; font-family: -apple-system, "PingFang SC", sans-serif;
+    font-size: 11px; letter-spacing: .12em; font-variant-numeric: tabular-nums;
+    transition: opacity .55s ease, visibility 0s linear .55s; }
+  body.ui-hidden #fpsBadge { opacity: 0; visibility: hidden; }
   #scene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; display: block;
     touch-action: none; cursor: grab; transition: opacity .45s ease;
     animation: sceneIn 2.4s cubic-bezier(.22,1,.36,1) backwards; }
@@ -466,7 +479,7 @@
   @media (prefers-reduced-motion: reduce) {
     #giftWrap .orbit, .gift-glow, .gift, #giftHint, #heart.on, .nebula, .nebula::before,
     .nebula::after, .milkyway, #scene, #giftWrap, #gesturePanel, #replay, #uiToggle,
-    footer, #flash.go, #greeting h1.fade.on { animation: none !important; }
+    footer, #flash.go, #greeting h1.fade.on, #glScene { animation: none !important; }
     #greeting .fade { transition-duration: .01s; filter: none; }
   }
 </style>
@@ -475,7 +488,10 @@
 <div class="nebula" aria-hidden="true"></div>
 <div class="milkyway" aria-hidden="true"></div>
 <div id="flash" aria-hidden="true"></div>
+<canvas id="glScene" aria-hidden="true"></canvas>
 <canvas id="scene" role="img" aria-label="深黑星空下，冰蓝与白色粒子汇聚成一棵发光的圣诞树，螺旋光带环绕树身，树顶悬着一颗发光的爱心"></canvas>
+
+<div id="fpsBadge" aria-hidden="true">-- FPS</div>
 
 <button id="giftWrap" type="button" aria-label="打开礼物盒">
   <span class="gift-glow"></span>
@@ -611,6 +627,8 @@
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var canvas = document.getElementById("scene");
   var ctx = canvas.getContext("2d");
+  var glCanvas = document.getElementById("glScene");
+  var fpsBadge = document.getElementById("fpsBadge");
   var giftWrap = document.getElementById("giftWrap");
   var giftHint = document.getElementById("giftHint");
   var heart = document.getElementById("heart");
@@ -625,8 +643,9 @@
      1920x1080 pixel budget (2.07M px) at native sharpness, then the
      adaptive controller steps down resolution tiers only after the
      particle fraction has already been trimmed (see frame()). */
-  /* tier 1 = starting point; tier 0 = full 1080p budget (mobile starts
-     at 0.8x budget and only earns tier 0 when frames are comfortable) */
+  /* GPU point sprites carry the particles now, so mobile starts at the
+     full 1080p budget (tier 1); tier 0 is native-DPR headroom and the
+     lower tiers remain as adaptive insurance */
   var RES_TIERS = [1.25, 1, 0.85, 0.7, 0.52];
   var resTier = 1;
   var bgLayer = document.createElement("canvas");
@@ -637,13 +656,16 @@
     mobile = window.innerWidth <= 720;
     W = window.innerWidth; H = window.innerHeight;
     /* 1080p pixel budget at native DPR, scaled by the adaptive tier */
-    var budgetPx = mobile ? 2073600 * 0.8 : 2073600;
+    var budgetPx = 2073600;
     var budgetDpr = Math.sqrt(budgetPx / Math.max(1, W * H));
     var baseDpr = Math.min(window.devicePixelRatio || 1, budgetDpr);
     DPR = Math.max(0.75, baseDpr * RES_TIERS[resTier]);
     var bw = Math.round(W * DPR), bh = Math.round(H * DPR);
     if (canvas.width !== bw || canvas.height !== bh) {
       canvas.width = bw; canvas.height = bh; bgDirty = true;
+    }
+    if (glCanvas.width !== bw || glCanvas.height !== bh) {
+      glCanvas.width = bw; glCanvas.height = bh;
     }
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.imageSmoothingEnabled = true;
@@ -702,7 +724,7 @@
 
   var dust = [];
   (function seedDust() {
-    var n = mobile ? 100 : 260;
+    var n = mobile ? 150 : 260;
     for (var i = 0; i < n; i++) dust.push({
       x: Math.random(), y: Math.random(), r: 0.5 + Math.random() * 1.5,
       tw: Math.random() * Math.PI * 2, ts: 0.4 + Math.random() * 1.1,
@@ -728,7 +750,7 @@
   /* falling snow: far flakes small and dim, near ones big soft bokeh */
   var snow = [];
   (function seedSnow() {
-    var n = reduced ? 26 : (mobile ? 56 : 130);
+    var n = reduced ? 26 : (mobile ? 80 : 130);
     for (var i = 0; i < n; i++) {
       var z = Math.pow(Math.random(), 1.4);       /* 0 far .. 1 near */
       snow.push({
@@ -772,7 +794,7 @@
     particles = []; ornaments = [];
     var cores = navigator.hardwareConcurrency || 4;
     var count = reduced ? 1300
-      : mobile ? (cores >= 6 ? 2500 : 2100)
+      : mobile ? (cores >= 6 ? 3400 : 2600)
       : (cores >= 8 ? 6800 : cores >= 4 ? 5400 : 4000);
     for (var i = 0; i < count; i++) {
       var h = Math.pow(Math.random(), 0.82);
@@ -798,7 +820,7 @@
            giving the layered fir silhouette */
         droop: tierPhase * tierPhase * 0.02 * (0.35 + rad * 0.65),
         size: (2.5 + Math.random() * 5.2 + h * 3.0) * (outer ? 1.16 : inner ? 0.76 : 1)
-          * (mobile ? 1.15 : 1),
+          * (mobile ? 1.02 : 1),
         spr: spr,
         aMul: outer ? 1 : inner ? 0.48 : 0.78,
         spark: outer && Math.random() < 0.14,
@@ -812,7 +834,7 @@
         ex: (Math.random() - 0.5) * 2, ey: (Math.random() - 0.5) * 2
       });
     }
-    var ornCount = reduced ? 34 : (mobile ? 44 : 72);
+    var ornCount = reduced ? 34 : (mobile ? 52 : 72);
     for (var o = 0; o < ornCount; o++) {
       var oh = 0.1 + Math.random() * 0.86;
       var gold = Math.random() < 0.62;
@@ -858,6 +880,330 @@
       BAND_DOT_PTS.push({ u: u2, cosA: Math.cos(a2), sinA: Math.sin(a2), prof: treeProfile(u2) });
     }
   })();
+
+  /* ================= WebGL particle renderer =================
+     Canvas2D drew ~3400 alpha sprites per frame; on phones the fill
+     rate alone breaks 60fps. Tree particles, gold-band dots, snow,
+     star dust and fireworks now render as GPU point sprites: every
+     per-particle constant lives in a static vertex buffer and the
+     vertex shader does projection / gather / scatter / twinkle from
+     a handful of uniforms, so the CPU does zero per-particle work.
+     The 2D canvas keeps nebula-adjacent work: ground glow, trunk,
+     ornaments, gifts, heart halo, band line, meteor, opening trail.
+     If WebGL is unavailable or its context is lost, glOK flips off
+     and the original Canvas2D particle path takes over unchanged.
+     Force the fallback with ?nogl=1 (used for testing). */
+  var gl = null, glOK = false, glProg = null, glUni = {}, glBuf = null, glFwBuf = null;
+  var glRanges = null, glFwCount = 0, glPointMax = 255, snowTime = 0;
+  var GL_STRIDE = 24; /* floats per vertex, see buildGlData */
+  var GL_VS = [
+    "precision highp float;",
+    "attribute vec4 aMeta;",   /* type, indexFrac, size, alphaMul */
+    "attribute vec4 aD1;", "attribute vec4 aD2;",
+    "attribute vec4 aD3;", "attribute vec4 aD4;",
+    "attribute vec4 aCol;",    /* rgb + softness */
+    "uniform vec2 uRes;", "uniform float uDpr;", "uniform float uPointMax;",
+    "uniform float uTime;", "uniform float uT;", "uniform float uNow;",
+    "uniform float uSnowTime;", "uniform float uQuality;",
+    "uniform vec2 uRot;",      /* cos, sin */
+    "uniform vec4 uTree;",     /* cx, top, bottom, halfW */
+    "uniform vec2 uGift;",
+    "uniform float uZoom;", "uniform vec2 uSquash;", /* ySquash, depthSquash */
+    "uniform float uScatterE;", "uniform float uGlow;", "uniform float uBandIn;",
+    "varying vec4 vCol;",
+    "float clamp01(float x){ return clamp(x, 0.0, 1.0); }",
+    "float easeOutExpo(float x){ return x >= 1.0 ? 1.0 : 1.0 - pow(2.0, -10.0 * x); }",
+    "float easeInOut(float x){ if (x < 0.5) { float x2 = x * x; return 8.0 * x2 * x2; }",
+    "  float u = -2.0 * x + 2.0; return 1.0 - u * u * u * u / 2.0; }",
+    "void main(){",
+    "  float type = aMeta.x;",
+    "  vec2 pos = vec2(-100.0); float size = 0.0; float alpha = 0.0;",
+    "  float treeH = uTree.z - uTree.y;",
+    "  float treeCy = (uTree.y + uTree.z) * 0.5;",
+    "  if (type < 0.5) {", /* star dust */
+    "    float x = fract(aD1.x + uTime * aD1.w) * uRes.x;",
+    "    float y = aD1.y * uRes.y + sin(uTime * 0.3 + aD2.x) * 4.0;",
+    "    pos = vec2(x, y); size = aD1.z * 6.0;",
+    "    alpha = 0.22 + 0.34 * (0.5 + 0.5 * sin(uTime * aD2.y + aD2.x));",
+    "  } else if (type < 1.5) {", /* snow: aD1 x,y,z,fall  aD2 sway,swaySpd,tw,r */
+    "    float z = aD1.z;",
+    "    float yy = mod(aD1.y + aD1.w * uSnowTime + 0.04, 1.08) - 0.04;",
+    "    float sway = sin(uTime * aD2.y + aD2.x);",
+    "    pos = vec2(aD1.x * uRes.x + sway * (4.0 + z * 12.0), yy * uRes.y);",
+    "    size = aD2.w * 2.6;",
+    "    float nearA = z > 0.68 ? 0.05 + z * 0.09 : 0.14 + z * 0.4;",
+    "    alpha = nearA * (0.75 + 0.25 * sin(uTime * 1.3 + aD2.z));",
+    "    if (aMeta.y > uQuality * uQuality) alpha = 0.0;",
+    "    if (z > 0.68 && uQuality < 0.62) alpha = 0.0;",
+    "  } else if (type < 2.5) {", /* tree particle */
+    "    if (aMeta.y <= uQuality && uT >= 0.0) {",
+    "      float h = aD1.x, ang = aD1.y, profRad = aD1.z, droop = aD1.w;",
+    "      float tw = aD2.x, ts = aD2.y, delay = aD2.z, gatherDur = aD2.w;",
+    "      float burstDelay = aD3.x, sway = aD3.y;",
+    "      float gather = 1.0, burst = 1.0;",
+    "      if (uT <= delay + gatherDur) {",
+    "        burst = easeOutExpo(clamp01((uT - 0.15 - burstDelay) / 1.5));",
+    "        gather = easeInOut(clamp01((uT - delay) / gatherDur));",
+    "      }",
+    "      float ca = cos(ang), sa = sin(ang);",
+    "      float cosA = ca * uRot.x - sa * uRot.y;",
+    "      float sinA = sa * uRot.x + ca * uRot.y;",
+    "      float r = profRad * uTree.w * uZoom;",
+    "      vec2 tp = vec2(uTree.x + cosA * r,",
+    "        treeCy + (uTree.y + h * treeH - treeCy) * uSquash.x",
+    "        + sinA * r * uSquash.y + droop * treeH * gather * (1.0 - uScatterE));",
+    "      pos = tp;",
+    "      if (gather < 1.0) {",
+    "        vec2 sp = vec2(uTree.x + aD3.z * uTree.w * 1.9 + sin(uTime * 0.9 + sway) * 14.0,",
+    "          uGift.y + aD3.w * treeH + sin(uTime * 0.7 + sway + 1.57) * 10.0",
+    "          + clamp01((uT - 0.6) / 2.4) * treeH * 0.34);",
+    "        vec2 bp = uGift + (sp - uGift) * burst;",
+    "        pos = bp + (tp - bp) * gather;",
+    "      }",
+    "      if (uScatterE > 0.001 && gather > 0.5) {",
+    "        vec2 ep = vec2(uTree.x + aD4.x * uTree.w * 2.15 * uZoom + sin(uTime * 0.6 + sway) * 16.0,",
+    "          treeCy + aD4.y * treeH * 0.56 * uZoom + sin(uTime * 0.5 + sway + 1.57) * 12.0);",
+    "        pos += (ep - pos) * uScatterE;",
+    "      }",
+    "      float depthF = (sinA + 1.0) * 0.5;",
+    "      float twinkle = 0.72 + 0.28 * sin(uTime * ts + tw);",
+    "      alpha = (0.18 + 0.62 * gather) * (0.38 + 0.62 * depthF) * twinkle",
+    "            * aMeta.w * (0.75 + 0.45 * uScatterE) * uGlow;",
+    "      if (burst < 0.5) alpha *= burst * 2.0;",
+    "      if (aD4.z > 0.5 && gather > 0.85 && depthF > 0.55) {",
+    "        float glint = sin(uTime * ts * 1.7 + tw * 3.0);",
+    "        if (glint > 0.82) alpha += (glint - 0.82) * 2.2 * alpha;",
+    "      }",
+    "      size = aMeta.z * (0.7 + 0.5 * gather) * (0.75 + 0.45 * depthF)",
+    "           * (1.0 + uScatterE * 0.55) * (0.85 + 0.15 * uGlow) * (0.9 + 0.1 * uZoom);",
+    "    }",
+    "  } else if (type < 3.5) {", /* gold band dot: aD1 u,ang,prof,pass */
+    "    if (uBandIn > 0.01) {",
+    "      float ca = cos(aD1.y), sa = sin(aD1.y);",
+    "      float cosA = ca * uRot.x - sa * uRot.y;",
+    "      float sinA = sa * uRot.x + ca * uRot.y;",
+    "      float r = aD1.z * uTree.w * uZoom;",
+    "      pos = vec2(uTree.x + cosA * r,",
+    "        treeCy + (uTree.y + aD1.x * treeH - treeCy) * uSquash.x + sinA * r * uSquash.y);",
+    "      float front = 0.35 + 0.65 * ((sinA + 1.0) * 0.5);",
+    "      float flow = 0.68 + 0.32 * sin(uTime * 3.1 - aD1.x * 15.0 + aD1.w * 2.4);",
+    "      alpha = uBandIn * front * flow * aMeta.w;",
+    "      size = aMeta.z * front * flow * (0.9 + 0.1 * uZoom);",
+    "    }",
+    "  } else {", /* firework: aD1 ox,oy,ang,spd  aD2 startSec */
+    "    float age = uNow - aD2.x;",
+    "    if (age >= 0.0 && age <= 1.7) {",
+    "      float fade = 1.0 - age / 1.7;",
+    "      float d = aD1.w * age * (1.0 - age * 0.22);",
+    "      pos = vec2(aD1.x + cos(aD1.z) * d, aD1.y + sin(aD1.z) * d + 95.0 * age * age);",
+    "      alpha = fade * 0.95;",
+    "      size = aMeta.z * (0.6 + fade * 0.6);",
+    "    }",
+    "  }",
+    "  vCol = vec4(aCol.rgb, clamp(alpha, 0.0, 1.0));",
+    "  if (alpha <= 0.003 || size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }",
+    "  gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);",
+    "  gl_PointSize = clamp(size * uDpr, 1.0, uPointMax);",
+    "}"
+  ].join("\n");
+  var GL_FS = [
+    "precision highp float;",
+    "varying vec4 vCol;",
+    "void main(){",
+    "  vec2 pc = gl_PointCoord - 0.5;",
+    "  float d = length(pc) * 2.0;",
+    "  if (d > 1.0) discard;",
+    "  float fall = exp(-4.5 * d * d) * (1.0 - d * 0.35);",
+    "  float core = exp(-9.0 * d * d);",
+    "  vec3 col = mix(vCol.rgb, vec3(1.0), core * 0.42);",
+    "  float a = vCol.a * fall;",
+    "  gl_FragColor = vec4(col * a, a * 0.6);",
+    "}"
+  ].join("\n");
+  var SPR_RGB = [
+    [SPR.white, 0.88, 0.95, 1.0], [SPR.ice, 0.49, 0.82, 1.0],
+    [SPR.blue, 0.26, 0.58, 1.0], [SPR.deep, 0.13, 0.39, 0.88],
+    [SPR.gold, 1.0, 0.79, 0.38], [SPR.silver, 0.75, 0.85, 0.96],
+    [SPR.cyan, 0.35, 0.88, 0.84], [SPR.violet, 0.59, 0.51, 0.96]
+  ];
+  function sprRgb(spr) {
+    for (var i = 0; i < SPR_RGB.length; i++)
+      if (SPR_RGB[i][0] === spr) return SPR_RGB[i];
+    return SPR_RGB[1];
+  }
+  function buildGlData() {
+    var data = [], ranges = {};
+    function push(type, frac, size, aMul, d1, d2, d3, d4, rgb) {
+      data.push(type, frac, size, aMul,
+        d1[0], d1[1], d1[2], d1[3], d2[0], d2[1], d2[2], d2[3],
+        d3[0], d3[1], d3[2], d3[3], d4[0], d4[1], d4[2], d4[3],
+        rgb[1], rgb[2], rgb[3], 1);
+    }
+    var Z = [0, 0, 0, 0], i, s, f, p;
+    ranges.dust = [0, dust.length];
+    for (i = 0; i < dust.length; i++) { s = dust[i];
+      push(0, i / dust.length, s.r * 6, 1, [s.x, s.y, s.r, s.drift],
+        [s.tw, s.ts, 0, 0], Z, Z, SPR_RGB[0]); }
+    var farSnow = snow.filter(function (x) { return x.z <= 0.68; });
+    var nearSnow = snow.filter(function (x) { return x.z > 0.68; });
+    function pushSnow(list) {
+      for (var j = 0; j < list.length; j++) { f = list[j];
+        push(1, j / Math.max(1, list.length), f.r * 2.6, 1,
+          [f.x, f.y, f.z, reduced ? 0 : f.fall],
+          [f.sway, f.swaySpd, f.tw, f.r], Z, Z, SPR_RGB[0]); }
+    }
+    ranges.snowFar = [data.length / GL_STRIDE, farSnow.length];
+    pushSnow(farSnow);
+    ranges.tree = [data.length / GL_STRIDE, particles.length];
+    for (i = 0; i < particles.length; i++) { p = particles[i];
+      push(2, i / particles.length, p.size, p.aMul,
+        [p.h, p.ang, p.prof * p.rad, p.droop],
+        [p.tw, p.ts, p.delay, p.gatherDur],
+        [p.burstDelay, p.sway, p.sx, p.sy],
+        [p.ex, p.ey, p.spark ? 1 : 0, 0], sprRgb(p.spr)); }
+    var bandStart = data.length / GL_STRIDE, bandCount = 0;
+    for (var pass = 0; pass < 2; pass++) {
+      for (var m = 0; m <= BAND_DOTS; m++) {
+        var bp = BAND_DOT_PTS[m];
+        var rgb = pass === 1 ? SPR_RGB[1] : (m % 3 === 0 ? SPR_RGB[0] : SPR_RGB[4]);
+        push(3, 0, pass === 0 ? 19 : 11.5, 0.95,
+          [bp.u, Math.atan2(bp.sinA, bp.cosA) + pass * Math.PI, bp.prof, pass],
+          Z, Z, Z, rgb);
+        bandCount++;
+        if (pass === 0 && m % 4 === 0) { /* white core dot */
+          push(3, 0, 3.4, 0.85,
+            [bp.u, Math.atan2(bp.sinA, bp.cosA), bp.prof, 0], Z, Z, Z, SPR_RGB[0]);
+          bandCount++;
+        }
+      }
+    }
+    ranges.band = [bandStart, bandCount];
+    ranges.snowNear = [data.length / GL_STRIDE, nearSnow.length];
+    pushSnow(nearSnow);
+    return { data: new Float32Array(data), ranges: ranges };
+  }
+  function rebuildGlFireworks() {
+    if (!glOK || !gl) return;
+    var data = [];
+    for (var f = 0; f < fireworks.length; f++) {
+      var fw = fireworks[f];
+      for (var i = 0; i < fw.parts.length; i++) {
+        var p = fw.parts[i], rgb = sprRgb(p.spr);
+        data.push(4, 0, p.size, 1, fw.x, fw.y, p.ang, p.spd,
+          fw.start / 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          rgb[1], rgb[2], rgb[3], 1);
+      }
+    }
+    glFwCount = data.length / GL_STRIDE;
+    gl.bindBuffer(gl.ARRAY_BUFFER, glFwBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+  }
+  function glCompile(type, src) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      if (window.console) console.warn("GL shader:", gl.getShaderInfoLog(sh));
+      return null;
+    }
+    return sh;
+  }
+  function initGL() {
+    glOK = false;
+    if (/[?&]nogl=1/.test(window.location.search)) return;
+    try {
+      gl = glCanvas.getContext("webgl", {
+        alpha: true, antialias: false, depth: false, stencil: false,
+        powerPreference: "high-performance", preserveDrawingBuffer: false
+      }) || glCanvas.getContext("experimental-webgl");
+    } catch (e) { gl = null; }
+    if (!gl) return;
+    var vs = glCompile(gl.VERTEX_SHADER, GL_VS);
+    var fsSrc = GL_FS;
+    var hp = gl.getShaderPrecisionFormat &&
+      gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+    if (!hp || hp.precision === 0)
+      fsSrc = GL_FS.replace("precision highp float;", "precision mediump float;");
+    var fs = glCompile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return;
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, vs); gl.attachShader(glProg, fs);
+    gl.linkProgram(glProg);
+    if (!gl.getProgramParameter(glProg, gl.LINK_STATUS)) return;
+    gl.useProgram(glProg);
+    var names = ["uRes", "uDpr", "uPointMax", "uTime", "uT", "uNow",
+      "uSnowTime", "uQuality", "uRot", "uTree", "uGift", "uZoom",
+      "uSquash", "uScatterE", "uGlow", "uBandIn"];
+    for (var i = 0; i < names.length; i++)
+      glUni[names[i]] = gl.getUniformLocation(glProg, names[i]);
+    var built = buildGlData();
+    glRanges = built.ranges;
+    glBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, glBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, built.data, gl.STATIC_DRAW);
+    glFwBuf = gl.createBuffer();
+    var range = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE);
+    if (range && range[1]) glPointMax = range[1];
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE); /* additive glow, premultiplied out */
+    glOK = true;
+    glCanvas.style.display = "block";
+    rebuildGlFireworks();
+  }
+  glCanvas.addEventListener("webglcontextlost", function (e) {
+    e.preventDefault();
+    glOK = false;
+    glCanvas.style.display = "none"; /* 2D fallback takes over next frame */
+  });
+  glCanvas.addEventListener("webglcontextrestored", function () { initGL(); });
+  function glBindAttribs(buf) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    var attrs = ["aMeta", "aD1", "aD2", "aD3", "aD4", "aCol"];
+    for (var i = 0; i < attrs.length; i++) {
+      var loc = gl.getAttribLocation(glProg, attrs[i]);
+      if (loc < 0) continue;
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false,
+        GL_STRIDE * 4, i * 16);
+    }
+  }
+  function drawGL(now, elapsed, t, rot, scatterE, bandIn) {
+    if (!glOK) return;
+    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(glProg);
+    var zoomNow = effZoom();
+    gl.uniform2f(glUni.uRes, W, H);
+    gl.uniform1f(glUni.uDpr, DPR);
+    gl.uniform1f(glUni.uPointMax, glPointMax);
+    gl.uniform1f(glUni.uTime, elapsed);
+    gl.uniform1f(glUni.uT, t);
+    gl.uniform1f(glUni.uNow, now / 1000);
+    gl.uniform1f(glUni.uSnowTime, snowTime);
+    gl.uniform1f(glUni.uQuality, quality);
+    gl.uniform2f(glUni.uRot, Math.cos(rot), Math.sin(rot));
+    gl.uniform4f(glUni.uTree, tree.cx, tree.top, tree.bottom, tree.halfW);
+    gl.uniform2f(glUni.uGift, giftPos.x, giftPos.y);
+    gl.uniform1f(glUni.uZoom, zoomNow);
+    gl.uniform2f(glUni.uSquash, zoomNow * (1 - Math.abs(viewTilt) * 0.22),
+      0.16 + viewTilt * 0.2);
+    gl.uniform1f(glUni.uScatterE, scatterE);
+    gl.uniform1f(glUni.uGlow, glowBoost);
+    gl.uniform1f(glUni.uBandIn, bandIn);
+    glBindAttribs(glBuf);
+    var order = ["dust", "snowFar", "tree", "band", "snowNear"];
+    for (var i = 0; i < order.length; i++) {
+      var r = glRanges[order[i]];
+      if (r[1] > 0) gl.drawArrays(gl.POINTS, r[0], r[1]);
+    }
+    if (glFwCount > 0) {
+      glBindAttribs(glFwBuf);
+      gl.drawArrays(gl.POINTS, 0, glFwCount);
+    }
+  }
+  initGL();
+  if (!glOK) glCanvas.style.display = "none";
 
   function treePoint(h, ang, rad, rot) {
     var cy = (tree.top + tree.bottom) / 2;
@@ -1081,9 +1427,20 @@
 
   var startStamp = performance.now();
   var lastNow = startStamp;
+  /* render lock: displays may refresh at 90/120Hz, but the scene is
+     capped at a steady 60fps; animation uses real dt either way */
+  var FRAME_MS = 1000 / 60, lastRenderAt = 0;
+  var fpsCount = 0, fpsStamp = startStamp;
   var lastHeartX = -999, lastHeartY = -999;
   function frame(now) {
     requestAnimationFrame(frame);
+    if (now - lastRenderAt < FRAME_MS - 1.2) return; /* 60fps lock */
+    lastRenderAt = now;
+    fpsCount++;
+    if (now - fpsStamp >= 500) {
+      fpsBadge.textContent = Math.round(fpsCount * 1000 / (now - fpsStamp)) + " FPS";
+      fpsCount = 0; fpsStamp = now;
+    }
     var workStart = performance.now();
     var rawMs = now - lastNow;
     var dt = Math.min(0.05, Math.max(0.001, rawMs / 1000));
@@ -1137,7 +1494,7 @@
     var camTarget = (state === "waiting" || reduced) ? 1
       : 1 + 0.055 * easeInOut(clamp01(((now - t0) / 1000 - 4.6) / 4.6));
     camZoom += (camTarget - camZoom) * Math.min(1, dt * 1.6);
-    updateSnow(dt, elapsed);
+    if (glOK) { if (!reduced) snowTime += dt; } else updateSnow(dt, elapsed);
     var heartX = tree.cx, heartY = effTreeY(tree.top) - (mobile ? 26 : 34);
     if (Math.abs(heartX - lastHeartX) > 0.5 || Math.abs(heartY - lastHeartY) > 0.5) {
       lastHeartX = heartX; lastHeartY = heartY;
@@ -1146,6 +1503,7 @@
     }
     ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = "lighter";
+    if (!glOK) {
     if (bgDirty) renderBgLayer();
     ctx.globalAlpha = 1;
     ctx.drawImage(bgLayer, 0, 0, W, H);
@@ -1158,11 +1516,12 @@
       ctx.drawImage(SPR.white, sx - s.r * 3, sy - s.r * 3, s.r * 6, s.r * 6);
     }
     ctx.globalAlpha = 1;
-    drawSnow(false, elapsed, quality);
+    }
+    if (!glOK) drawSnow(false, elapsed, quality);
     drawMeteor(elapsed);
     if (state === "waiting") {
-      drawSnow(true, elapsed, quality);
-      drawFireworks(now);
+      if (glOK) drawGL(now, elapsed, -1, 0, 0, 0);
+      else { drawSnow(true, elapsed, quality); drawFireworks(now); }
       ctx.globalCompositeOperation = "source-over";
       workMsEma += (performance.now() - workStart - workMsEma) * 0.06;
       return;
@@ -1248,7 +1607,9 @@
       ctx.drawImage(SPR.blue, tree.cx - coreSz / 2, treeCy - coreSz * 0.62, coreSz, coreSz * 1.24);
       ctx.globalAlpha = 1;
     }
-    var drawCount = Math.floor(particles.length * quality);
+    var bandInGL = easeOutCubic(clamp01((t - 3.4) / 2.2)) * (1 - scatterE * 0.94);
+    if (glOK) drawGL(now, elapsed, t, rot, scatterE, bandInGL);
+    var drawCount = glOK ? 0 : Math.floor(particles.length * quality);
     for (var i = 0; i < drawCount; i++) {
       var p = particles[i];
       var gather, burst;
@@ -1319,7 +1680,7 @@
           : "rgba(120,190,255," + (0.2 * bandIn) + ")";
         ctx.lineWidth = pass === 0 ? 1.6 : 1.1;
         ctx.stroke();
-        for (var m = 0; m <= BAND_DOTS; m++) {
+        for (var m = 0; !glOK && m <= BAND_DOTS; m++) {
           var mp0 = BAND_DOT_PTS[m];
           var mcos = mp0.cosA * cosOff - mp0.sinA * sinOff;
           var msin = mp0.sinA * cosOff + mp0.cosA * sinOff;
@@ -1416,8 +1777,7 @@
         }
       }
     }
-    drawSnow(true, elapsed, quality);
-    drawFireworks(now);
+    if (!glOK) { drawSnow(true, elapsed, quality); drawFireworks(now); }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
 
@@ -1539,6 +1899,7 @@
       });
     }
     if (fireworks.length > 9) fireworks.splice(0, fireworks.length - 9);
+    rebuildGlFireworks();
   }
   function drawFireworks(now) {
     for (var f = fireworks.length - 1; f >= 0; f--) {
