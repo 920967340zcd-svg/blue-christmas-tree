@@ -295,7 +295,16 @@
     font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: 13px; line-height: 1.62; color: rgba(216,255,240,.94); }
   #browserEscape .escape-desc b { color: #7dffc4; }
-  #openBrowserBtn { display: block; width: 100%; min-height: 56px; padding: 12px 18px;
+  #browserEscape .escape-main { display: flex; gap: 9px; }
+  #browserEscape .escape-main button { flex: 1 1 0; min-width: 0; }
+  #escapeTryGesture { min-height: 56px; padding: 12px 10px; border: 0; border-radius: 999px;
+    cursor: pointer; font-family: inherit; font-size: 1.05rem; font-weight: 700;
+    letter-spacing: .05em; color: #03281a;
+    background: linear-gradient(160deg, #ffffff 0%, #a8ffd8 46%, #3fd69e 100%);
+    box-shadow: 0 0 30px rgba(90,255,190,.65), inset 0 0 14px rgba(255,255,255,.75);
+    transition: transform .15s ease, background .25s ease; }
+  #escapeTryGesture:active { transform: scale(.98); }
+  #openBrowserBtn { display: block; min-height: 56px; padding: 12px 10px;
     border: 0; border-radius: 999px; cursor: pointer; font-family: inherit;
     font-size: 1.13rem; font-weight: 700; letter-spacing: .07em; color: #03281a;
     background: linear-gradient(160deg, #ffffff 0%, #a8ffd8 46%, #3fd69e 100%);
@@ -316,6 +325,9 @@
     font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: 12.5px; line-height: 1.6; color: #ffe9b8; }
   #escapeNote:empty { margin: 0; min-height: 0; }
+  #camDiag { margin: 8px 0 0; font-size: 11.5px; line-height: 1.5;
+    color: rgba(255,233,184,.72); word-break: break-all; }
+  #camDiag:empty { display: none; }
   /* while the escape card is up, fold the rest of the panel away so it
      stays compact and does not climb over the gift / greeting */
   #gesturePanel.escape-open #gestureStatus,
@@ -560,14 +572,16 @@
 
 <div id="gesturePanel">
   <div id="browserEscape" hidden>
-    <p class="escape-title">用浏览器打开，才能开摄像头手势</p>
-    <p class="escape-desc" id="escapeDesc">微信里摄像头被拦截，请用浏览器打开本页，再点「开启手势控制」。</p>
-    <button id="openBrowserBtn" type="button">在浏览器打开（摄像头手势）</button>
+    <p class="escape-title" id="escapeTitle">在微信里就能开摄像头手势</p>
+    <p class="escape-desc" id="escapeDesc">点「在微信开启手势」，弹窗选「允许」即可；开不了再用浏览器打开。</p>
+    <div class="escape-main">
+      <button id="escapeTryGesture" type="button">在微信开启手势</button>
+      <button id="openBrowserBtn" type="button">在浏览器打开</button>
+    </div>
     <div class="escape-sub">
       <button id="escapeChrome" type="button" hidden>用 Chrome 打开</button>
       <button id="escapeCopy" type="button">复制链接</button>
       <button id="escapeTouch" type="button">就在微信用触摸玩</button>
-      <button id="escapeTryGesture" type="button">仍在微信试开启手势</button>
     </div>
     <p id="escapeNote" aria-live="polite"></p>
   </div>
@@ -590,6 +604,7 @@
       <button id="guideTouch" type="button">用触摸玩</button>
     </div>
     <p id="guideCopyNote" aria-live="polite"></p>
+    <p id="camDiag"></p>
   </div>
   <div id="pinchMeter" aria-hidden="true">
     <span class="pinch-label" id="pinchModeLabel">自由手势</span>
@@ -2598,8 +2613,10 @@
   var isIOS = /iPhone|iPad|iPod/i.test(ua) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   var isAndroid = /Android/i.test(ua);
-  var camSupported = !!(window.isSecureContext && navigator.mediaDevices &&
-                        navigator.mediaDevices.getUserMedia);
+  var legacyGUM = navigator.getUserMedia || navigator.webkitGetUserMedia ||
+                  navigator.mozGetUserMedia || navigator.msGetUserMedia || null;
+  var camSupported = !!(window.isSecureContext &&
+    ((navigator.mediaDevices && navigator.mediaDevices.getUserMedia) || legacyGUM));
   var wechatTip = document.getElementById("wechatTip");
   var camGuide = document.getElementById("camGuide");
   var camGuideTitle = document.getElementById("camGuideTitle");
@@ -2732,12 +2749,14 @@
     guideBrowserBtn.hidden = false;
     guideTouchBtn.textContent = "就在微信用触摸玩";
     if (isIOS) {
-      escapeDesc.innerHTML = "微信里摄像头被拦截。iPhone 请点右上角<b>「···」→「在 Safari 打开」</b>，" +
+      document.getElementById("escapeTitle").textContent = "用 Safari 打开开摄像头手势";
+      document.getElementById("escapeTryGesture").hidden = true;
+      escapeDesc.innerHTML = "iPhone 微信里开不了摄像头，请点右上角<b>「···」→「在 Safari 打开」</b>，" +
         "再点「开启手势控制」；也可以复制链接粘贴到 Safari 地址栏。";
       openBrowserBtn.textContent = "点右上角 ··· 在 Safari 打开";
     } else {
-      escapeDesc.innerHTML = "微信里摄像头被拦截，请用<b>浏览器打开</b>本页，再点「开启手势控制」。" +
-        "点下面按钮就会跳到浏览器。";
+      escapeDesc.innerHTML = "点<b>「在微信开启手势」</b>，弹窗选<b>「允许」</b>即可；" +
+        "开不了再点「在浏览器打开」。";
       /* expose the assembled intent for inspection / verification */
       openBrowserBtn.setAttribute("data-intent-url", buildBrowserIntentUrl(null));
       escapeChromeBtn.setAttribute("data-intent-url",
@@ -2745,18 +2764,18 @@
     }
     showBrowserEscape();
     giftHint.textContent = "点一下打开星光";
-    setStatus("微信里摄像头被拦截 · 请用浏览器打开");
+    setStatus("点「在微信开启手势」，弹窗选「允许」");
   } else if (!camSupported) {
     setStatus("当前环境不支持摄像头 · 可拖动旋转、双指缩放、点按散开/汇聚");
   }
-  function showCamGuide(kind) {
+  function showCamGuide(kind, diag) {
     var title, steps;
     if (kind === "denied") {
-      title = isWeChat ? "微信里摄像头被拦截了" : "摄像头权限被拒绝了";
+      title = "摄像头权限没拿到";
       steps = isWeChat ? [
-        "点下方<b>「在浏览器打开（摄像头手势）」</b>，在浏览器里点「开启手势控制」——这是最稳的办法",
-        "没跳转：点右上角<b>「···」→ 在浏览器打开</b>，或「复制链接」粘贴到浏览器地址栏",
-        "还想在微信里试：手机<b>设置 → 应用 → 微信 → 权限 → 相机</b>选「允许」，重新打开链接再开启"
+        "先确认手机<b>设置 → 应用 → 微信 → 权限 → 相机</b>选「允许」，重新打开链接，点开启后弹窗选「允许」",
+        "还不行：点下方<b>「在浏览器打开」</b>，在浏览器里点「开启手势控制」",
+        "没跳转：点右上角<b>「···」→ 在浏览器打开</b>，或「复制链接」粘贴到浏览器地址栏"
       ] : [
         "在浏览器地址栏的站点设置里，把<b>摄像头</b>改成「允许」",
         "刷新页面，再点「开启手势控制」"
@@ -2764,7 +2783,7 @@
     } else if (kind === "unsupported") {
       title = "当前环境打不开摄像头";
       steps = isWeChat ? [
-        "点下方<b>「在浏览器打开（摄像头手势）」</b>，在浏览器里点「开启手势控制」",
+        "点下方<b>「在浏览器打开」</b>，在浏览器里点「开启手势控制」",
         "没跳转：点右上角<b>「···」→ 在浏览器打开</b>，或「复制链接」粘贴到浏览器地址栏"
       ] : [
         "换一个支持摄像头的浏览器打开本页，再点「开启手势控制」"
@@ -2772,15 +2791,21 @@
     } else if (kind === "notfound") {
       title = "没找到可用的摄像头";
       steps = isWeChat ? [
-        "点下方<b>「在浏览器打开（摄像头手势）」</b>，在浏览器里开启——微信里经常找不到摄像头",
+        "点下方<b>「在浏览器打开」</b>，在浏览器里开启——微信里经常找不到摄像头",
         "或确认<b>设置 → 应用 → 微信 → 权限 → 相机</b>已选「允许」，且没有其他应用占用摄像头"
       ] : [
         "确认摄像头没有被其他应用占用，再点「再试一次开启」"
       ];
+    } else if (kind === "model") {
+      title = "摄像头开了，但手势模型没加载成功";
+      steps = [
+        "这不是摄像头权限问题，多半是<b>网络加载模型失败</b>：换个网络或关掉代理/VPN 后点「再试一次开启」",
+        "还不行就点下方<b>「在浏览器打开」</b>再开启，或先用触摸玩"
+      ];
     } else {
       title = "手势没开启成功";
       steps = isWeChat ? [
-        "点下方<b>「在浏览器打开（摄像头手势）」</b>，在浏览器里点「开启手势控制」",
+        "点下方<b>「在浏览器打开」</b>，在浏览器里点「开启手势控制」",
         "或检查网络后点「再试一次开启」，弹窗选「允许」"
       ] : [
         "检查网络后点「再试一次开启」"
@@ -2791,6 +2816,8 @@
       return "<li>" + s + "</li>";
     }).join("");
     guideCopyNote.textContent = "";
+    document.getElementById("camDiag").textContent = diag
+      ? "诊断代码：" + diag + "（截图发给分享者能帮定位）" : "";
     /* the guide carries its own browser-open button; fold the escape
        card away so the panel does not stack both */
     hideBrowserEscape(false);
@@ -2818,10 +2845,12 @@
   var stream = null, hands = null, gestureGen = 0, starting = false;
   var inferBusy = false, lastInferAt = 0, targetFps = mobile ? 20 : 26, previewVisible = true;
   var inferFpsCap = mobile ? 20 : 26;
-  function loadScript(src) {
+  function loadScript(src, timeoutMs) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
-      var timer = setTimeout(function () { reject(new Error("script-timeout")); }, 18000);
+      var timer = setTimeout(function () {
+        var e = new Error("script-timeout"); e.name = "ModelTimeoutError"; reject(e);
+      }, timeoutMs || 12000);
       s.src = src; s.async = true;
       s.onload = function () { clearTimeout(timer); resolve(); };
       s.onerror = function () { clearTimeout(timer); reject(new Error("script-error")); };
@@ -2838,6 +2867,7 @@
   function gestureErrorKind(err) {
     var name = err && err.name;
     if (err && err.code === "unsupported") return "unsupported";
+    if (err && (err.stage === "model" || err.code === "model")) return "model";
     if (name === "NotAllowedError" || name === "SecurityError") return "denied";
     if (name === "NotFoundError" || name === "OverconstrainedError" ||
         name === "NotReadableError" || name === "AbortError") return "notfound";
@@ -2848,6 +2878,8 @@
       return "未获得摄像头权限 · 按下方引导开权限，或先用触摸玩";
     if (kind === "notfound")
       return "没找到可用的摄像头 · 按下方引导排查，或先用触摸玩";
+    if (kind === "model")
+      return "摄像头已开，但手势模型加载失败（多半是网络）· 按下方引导重试，或先用触摸玩";
     if (kind === "unsupported")
       return "当前环境不支持摄像头 · 按下方引导换浏览器，或先用触摸玩";
     return "手势没开启成功（请检查网络）· 可重试，或先用触摸玩";
@@ -2860,20 +2892,115 @@
     { audio: false, video: { facingMode: "user" } },
     { audio: false, video: true }
   ];
+  /* COMPAT-BEGIN: legacy camera + CDN fallback helpers (testable) */
+  var MP_BASES = [
+    "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/",
+    "https://unpkg.com/@mediapipe/hands@0.4.1675469240/",
+    "https://fastly.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/",
+    "https://gcore.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/"
+  ];
+  var mpBaseUsed = MP_BASES[0];
+  function rawGetUserMedia(constraints) {
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+      return navigator.mediaDevices.getUserMedia(constraints);
+    var legacy = navigator.getUserMedia || navigator.webkitGetUserMedia ||
+                 navigator.mozGetUserMedia || navigator.msGetUserMedia;
+    if (!legacy) {
+      var e = new Error("unsupported"); e.code = "unsupported";
+      return Promise.reject(e);
+    }
+    return new Promise(function (resolve, reject) {
+      try { legacy.call(navigator, constraints, resolve, reject); }
+      catch (err) { reject(err); }
+    });
+  }
+  /* Only constraint/device-shape errors earn a simpler retry. Permission
+     errors stop at once: re-asking in a burst makes some Android/WeChat
+     builds auto-deny every later prompt. */
+  function ladderShouldRetry(err) {
+    var name = err && err.name;
+    return name === "OverconstrainedError" || name === "NotFoundError" ||
+           name === "ConstraintNotSatisfiedError" || name === "DevicesNotFoundError";
+  }
   function getStreamWithLadder() {
     var errors = [];
     function attempt(i) {
-      return navigator.mediaDevices.getUserMedia(CAM_LADDER[i]).catch(function (err) {
+      return rawGetUserMedia(CAM_LADDER[i]).catch(function (err) {
         errors.push(err);
         if (window.console && console.warn)
           console.warn("[camera] attempt " + (i + 1) + " failed:",
                        err && err.name, err && err.message);
-        if (i + 1 < CAM_LADDER.length) return attempt(i + 1);
+        if (ladderShouldRetry(err) && i + 1 < CAM_LADDER.length)
+          return attempt(i + 1);
         try { err.ladderErrors = errors; } catch (e) {}
         throw err;
       });
     }
     return attempt(0);
+  }
+  function loadHandsFromBases(bases, loader, isReady) {
+    var idx = 0, lastErr = null;
+    function next() {
+      if (isReady()) return Promise.resolve(bases[Math.max(0, idx - 1)]);
+      if (idx >= bases.length) {
+        var e = lastErr || new Error("model-unavailable");
+        e.stage = "model"; e.code = "model";
+        return Promise.reject(e);
+      }
+      var base = bases[idx++];
+      return loader(base + "hands.js").then(function () {
+        if (!isReady()) throw new Error("model-unavailable");
+        return base;
+      }).catch(function (err) { lastErr = err; return next(); });
+    }
+    return next();
+  }
+  function withTimeout(promise, ms, name) {
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        var e = new Error(name); e.name = name; e.stage = "model"; e.code = "model";
+        reject(e);
+      }, ms);
+      Promise.resolve(promise).then(function (v) {
+        clearTimeout(timer); resolve(v);
+      }, function (err) { clearTimeout(timer); reject(err); });
+    });
+  }
+  /* COMPAT-END */
+  var handsScriptPromise = null;
+  function loadHandsScript() {
+    if (typeof Hands !== "undefined") return Promise.resolve(mpBaseUsed);
+    if (handsScriptPromise) return handsScriptPromise;
+    handsScriptPromise = loadHandsFromBases(MP_BASES, function (src) {
+      return loadScript(src, 12000);
+    }, function () { return typeof Hands !== "undefined"; })
+    .then(function (base) { mpBaseUsed = base; return base; })
+    .catch(function (err) { handsScriptPromise = null; throw err; });
+    return handsScriptPromise;
+  }
+  /* Warm the (small) hands.js in idle time so the click feels instant;
+     the heavy wasm still loads only after the user opts in. */
+  if (camSupported) {
+    var preloadHands = function () { loadHandsScript().catch(function () {}); };
+    if (window.requestIdleCallback)
+      window.requestIdleCallback(preloadHands, { timeout: 6000 });
+    else setTimeout(preloadHands, 4000);
+  }
+  function waitVideoReady(timeoutMs) {
+    if (camVideo.readyState >= 2 && camVideo.videoWidth > 0)
+      return Promise.resolve();
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish() {
+        if (done) return; done = true;
+        camVideo.removeEventListener("loadeddata", finish);
+        camVideo.removeEventListener("canplay", finish);
+        resolve();
+      }
+      camVideo.addEventListener("loadeddata", finish);
+      camVideo.addEventListener("canplay", finish);
+      setTimeout(finish, timeoutMs || 8000);
+    });
   }
   function playCamVideo() {
     var p = camVideo.play();
@@ -2942,17 +3069,25 @@
     hideCamGuide();
     setStatus(isWeChat ? "正在请求摄像头权限，弹窗请选「允许」…"
                        : "正在请求摄像头权限…");
+    var stage = "camera";
     var streamPromise = getStreamWithLadder();   /* synchronous first call */
     streamPromise.then(function (s) {
       stream = s;
-      camVideo.srcObject = stream;
+      try { camVideo.srcObject = stream; }
+      catch (e) {
+        if (window.URL && URL.createObjectURL)
+          camVideo.src = URL.createObjectURL(stream);
+      }
       playCamVideo();
-      setStatus("正在加载手势识别模型…");
-      return (typeof Hands === "undefined"
-        ? loadScript(MP_BASE + "hands.js") : Promise.resolve());
+      stage = "model";
+      setStatus("摄像头已开，正在加载手势识别模型…");
+      return loadHandsScript();
     }).then(function () {
-      if (typeof Hands === "undefined") throw new Error("model-unavailable");
-      hands = new Hands({ locateFile: function (file) { return MP_BASE + file; } });
+      if (typeof Hands === "undefined") {
+        var e = new Error("model-unavailable"); e.stage = "model"; e.code = "model";
+        throw e;
+      }
+      hands = new Hands({ locateFile: function (file) { return mpBaseUsed + file; } });
       hands.setOptions({
         maxNumHands: 1,
         modelComplexity: mobile ? 0 : 1,
@@ -2961,7 +3096,10 @@
       });
       hands.onResults(onResults);
       playCamVideo();
-      return hands.send({ image: camVideo });
+      return waitVideoReady(8000).then(function () {
+        return withTimeout(hands.send({ image: camVideo }), 20000,
+                           "ModelTimeoutError");
+      });
     }).then(function () {
       gestureLive = true;
       handPresent = false;
@@ -2983,9 +3121,14 @@
       gestureLive = false;
       handPresent = false;
       setGestureUI(false);
+      if (stage === "model" && err && !err.stage) {
+        try { err.stage = "model"; } catch (e) {}
+      }
       var kind = gestureErrorKind(err);
       setStatus(gestureErrorMessage(kind));
-      showCamGuide(kind);
+      var diag = (err && (err.name || err.message)) || "unknown";
+      if (kind === "model" && diag === "Error") diag = "model-error";
+      showCamGuide(kind, diag);
     }).then(function () {
       starting = false;
       startBtn.disabled = false;
