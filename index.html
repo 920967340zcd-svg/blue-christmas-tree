@@ -436,7 +436,8 @@
   #musicToggle .note { flex: none; width: 18px; height: 18px; }
   #musicToggle .eq { display: none; align-items: flex-end; gap: 2.5px; height: 15px; }
   #musicToggle .eq i { width: 3px; border-radius: 2px; background: #ffd98a;
-    box-shadow: 0 0 7px rgba(255,205,110,.9); height: 5px; }
+    box-shadow: 0 0 7px rgba(255,205,110,.9); height: 15px;
+    transform: scaleY(.34); transform-origin: bottom; will-change: transform; }
   #musicToggle.playing { background: rgba(92,64,12,.66); border-color: rgba(255,222,160,.9);
     box-shadow: 0 0 22px rgba(255,200,100,.45), inset 0 0 14px rgba(255,220,150,.25); }
   #musicToggle.playing .note { display: none; }
@@ -444,7 +445,7 @@
   #musicToggle.playing .eq i:nth-child(1) { animation: eqBounce .62s ease-in-out infinite; }
   #musicToggle.playing .eq i:nth-child(2) { animation: eqBounce .62s ease-in-out .18s infinite; }
   #musicToggle.playing .eq i:nth-child(3) { animation: eqBounce .62s ease-in-out .36s infinite; }
-  @keyframes eqBounce { 0%,100% { height: 5px; } 50% { height: 15px; } }
+  @keyframes eqBounce { 0%,100% { transform: scaleY(.34); } 50% { transform: scaleY(1); } }
   /* hidden UI: shrink to a small translucent disc like the eye toggle,
      so music stays reachable without covering the tree */
   body.ui-hidden #musicToggle { width: 38px; height: 38px; min-height: 38px; padding: 0;
@@ -453,6 +454,15 @@
   body.ui-hidden #musicToggle:hover, body.ui-hidden #musicToggle:focus-visible { opacity: .95; }
   body.ui-hidden #musicToggle .music-label { display: none; }
 
+  @media (max-width: 720px) {
+    /* backdrop blur over a full-screen animated canvas is a known
+       mobile GPU sink; solid translucent fills look nearly the same */
+    #musicToggle, #uiToggle, #replay, #gesturePanel, #browserEscape,
+    #camGuide, footer {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     #giftWrap .orbit, .gift-glow, .gift, #giftHint, #heart.on, .nebula, .nebula::before,
     .nebula::after, .milkyway, #scene, #giftWrap, #gesturePanel, #replay, #uiToggle,
@@ -522,6 +532,7 @@
   <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
   <span class="music-label">音乐</span>
 </button>
+<audio id="musicAudio" src="jingle-bells.mp3" loop preload="none" playsinline></audio>
 
 <div id="camWrap" hidden>
   <video id="camVideo" playsinline webkit-playsinline x5-playsinline
@@ -614,8 +625,10 @@
      1920x1080 pixel budget (2.07M px) at native sharpness, then the
      adaptive controller steps down resolution tiers only after the
      particle fraction has already been trimmed (see frame()). */
-  var RES_TIERS = [1, 0.85, 0.72, 0.6];
-  var resTier = 0;
+  /* tier 1 = starting point; tier 0 = full 1080p budget (mobile starts
+     at 0.8x budget and only earns tier 0 when frames are comfortable) */
+  var RES_TIERS = [1.25, 1, 0.85, 0.7, 0.52];
+  var resTier = 1;
   var bgLayer = document.createElement("canvas");
   var bgDirty = true;
   var tree = { cx: 0, top: 0, bottom: 0, halfW: 0, cxT: 0, topT: 0, bottomT: 0, halfWT: 0 };
@@ -624,7 +637,8 @@
     mobile = window.innerWidth <= 720;
     W = window.innerWidth; H = window.innerHeight;
     /* 1080p pixel budget at native DPR, scaled by the adaptive tier */
-    var budgetDpr = Math.sqrt(2073600 / Math.max(1, W * H));
+    var budgetPx = mobile ? 2073600 * 0.8 : 2073600;
+    var budgetDpr = Math.sqrt(budgetPx / Math.max(1, W * H));
     var baseDpr = Math.min(window.devicePixelRatio || 1, budgetDpr);
     DPR = Math.max(0.75, baseDpr * RES_TIERS[resTier]);
     var bw = Math.round(W * DPR), bh = Math.round(H * DPR);
@@ -688,7 +702,7 @@
 
   var dust = [];
   (function seedDust() {
-    var n = mobile ? 150 : 260;
+    var n = mobile ? 100 : 260;
     for (var i = 0; i < n; i++) dust.push({
       x: Math.random(), y: Math.random(), r: 0.5 + Math.random() * 1.5,
       tw: Math.random() * Math.PI * 2, ts: 0.4 + Math.random() * 1.1,
@@ -714,7 +728,7 @@
   /* falling snow: far flakes small and dim, near ones big soft bokeh */
   var snow = [];
   (function seedSnow() {
-    var n = reduced ? 26 : (mobile ? 80 : 130);
+    var n = reduced ? 26 : (mobile ? 56 : 130);
     for (var i = 0; i < n; i++) {
       var z = Math.pow(Math.random(), 1.4);       /* 0 far .. 1 near */
       snow.push({
@@ -737,7 +751,8 @@
     }
   }
   function drawSnow(near, elapsed, quality) {
-    var count = Math.floor(snow.length * quality);
+    if (near && quality < 0.62) return;
+    var count = Math.floor(snow.length * quality * quality);
     for (var i = 0; i < count; i++) {
       var f = snow[i];
       if ((f.z > 0.68) !== near) continue;
@@ -757,7 +772,7 @@
     particles = []; ornaments = [];
     var cores = navigator.hardwareConcurrency || 4;
     var count = reduced ? 1300
-      : mobile ? (cores >= 6 ? 3400 : 2600)
+      : mobile ? (cores >= 6 ? 2500 : 2100)
       : (cores >= 8 ? 6800 : cores >= 4 ? 5400 : 4000);
     for (var i = 0; i < count; i++) {
       var h = Math.pow(Math.random(), 0.82);
@@ -782,7 +797,8 @@
         /* branch droop: particles sag toward each tier's lower edge,
            giving the layered fir silhouette */
         droop: tierPhase * tierPhase * 0.02 * (0.35 + rad * 0.65),
-        size: (2.5 + Math.random() * 5.2 + h * 3.0) * (outer ? 1.16 : inner ? 0.76 : 1),
+        size: (2.5 + Math.random() * 5.2 + h * 3.0) * (outer ? 1.16 : inner ? 0.76 : 1)
+          * (mobile ? 1.15 : 1),
         spr: spr,
         aMul: outer ? 1 : inner ? 0.48 : 0.78,
         spark: outer && Math.random() < 0.14,
@@ -796,7 +812,7 @@
         ex: (Math.random() - 0.5) * 2, ey: (Math.random() - 0.5) * 2
       });
     }
-    var ornCount = reduced ? 34 : (mobile ? 52 : 72);
+    var ornCount = reduced ? 34 : (mobile ? 44 : 72);
     for (var o = 0; o < ornCount; o++) {
       var oh = 0.1 + Math.random() * 0.86;
       var gold = Math.random() < 0.62;
@@ -1056,6 +1072,7 @@
      resolution tier down; recover in reverse order when there is
      headroom. Resolution starts at the 1080p budget. */
   var quality = 1, qualityTarget = 1, frameMsEma = 16, workMsEma = 6, qualityClock = 0;
+  var headroomStreak = 0;
   var REFLECT = [];
   for (var rfi = 0; rfi < 26; rfi++) REFLECT.push({
     s1: Math.abs(Math.sin(rfi * 91.7) * 24634.6) % 1,
@@ -1073,17 +1090,23 @@
     lastNow = now;
     if (rawMs > 0 && rawMs < 1000) frameMsEma += (rawMs - frameMsEma) * 0.045;
     qualityClock += Math.min(0.25, rawMs / 1000);
-    if (qualityClock > 0.9) {
+    if (qualityClock > 0.45) {
       qualityClock = 0;
-      var overloaded = workMsEma > 13 || frameMsEma > 27;
-      var headroom = workMsEma < 8 && frameMsEma < 20;
+      var overloaded = workMsEma > 11.5 || frameMsEma > 24;
+      var headroom = workMsEma < 7 && frameMsEma < 19;
       if (overloaded) {
-        if (qualityTarget > 0.56) qualityTarget = Math.max(0.56, qualityTarget - 0.13);
-        else if (resTier < RES_TIERS.length - 1) { resTier++; layout(); }
+        headroomStreak = 0;
+        if (qualityTarget > 0.46) qualityTarget = Math.max(0.45, qualityTarget - 0.18);
+        else if (resTier < RES_TIERS.length - 1) {
+          resTier++; layout(); qualityTarget = 0.78;
+        }
       } else if (headroom) {
-        if (resTier > 0 && qualityTarget >= 0.99) { resTier--; layout(); }
-        else if (qualityTarget < 1) qualityTarget = Math.min(1, qualityTarget + 0.1);
-      }
+        headroomStreak++;
+        if (qualityTarget < 1) qualityTarget = Math.min(1, qualityTarget + 0.12);
+        else if (headroomStreak >= 4 && resTier > (mobile ? 0 : 1)) {
+          resTier--; layout(); headroomStreak = 0;
+        }
+      } else headroomStreak = 0;
     }
     quality += (qualityTarget - quality) * Math.min(1, dt * 1.4);
     var t = state === "waiting" ? -1 : (now - t0) / 1000;
@@ -1165,7 +1188,7 @@
       ctx.globalAlpha = 1;
       /* shimmering reflection streaks on the snow below */
       if (!reduced) {
-        for (var rs = 0; rs < 26; rs++) {
+        for (var rs = 0; rs < Math.floor(26 * quality); rs++) {
           var seed = REFLECT[rs].s1;
           var seed2 = REFLECT[rs].s2;
           var rxp = tree.cx + (seed - 0.5) * gw * 0.92;
@@ -1269,7 +1292,7 @@
       var size = p.size * (0.7 + 0.5 * gather) * (0.75 + 0.45 * depthF)
                * (1 + scatterE * 0.55) * (0.85 + 0.15 * glowBoost) * (0.9 + 0.1 * zoomNow);
       ctx.drawImage(p.spr, x - size / 2, y - size / 2, size, size);
-      if (p.spark && gather > 0.85 && depthF > 0.55) {
+      if (p.spark && quality > 0.7 && gather > 0.85 && depthF > 0.55) {
         var glint = fastSin(elapsed * p.ts * 1.7 + p.tw * 3);
         if (glint > 0.82) drawSparkle(x, y, size * 1.15, (glint - 0.82) * 3.4 * ctx.globalAlpha,
                                       "rgba(235,248,255,.95)");
@@ -1435,89 +1458,15 @@
   });
 
 
-  /* ================= music: synthesized Jingle Bells =================
-     Public-domain melody arranged live with WebAudio: music-box lead
-     (sine + harmonics, exponential decay), soft bass and a gentle
-     sleigh-bell tick. No audio files, nothing sampled. Playback only
-     ever starts from the button tap, so autoplay policy is satisfied;
-     hiding the page pauses, returning resumes if it was playing. */
+  /* ================= music: Jingle Bells audio file =================
+     Pre-rendered arrangement (jingle-bells.mp3, public-domain melody)
+     played through an <audio> element: decoding runs off the main
+     thread, unlike the old live WebAudio scheduler which competed
+     with rendering. preload="none" keeps it off the first paint;
+     playback only starts from the button tap. */
   var musicBtn = document.getElementById("musicToggle");
-  var audioCtx = null, masterGain = null, musicTimer = null;
-  var musicPlaying = false, musicWasPlaying = false;
-  var nextNoteAt = 0, noteIdx = 0;
-  var EIGHTH = 0.235;                       /* ~128bpm quarter notes */
-  /* [midi, length in eighths]; 0 = rest. Chorus x2 with two endings. */
-  var MELODY = [
-    76,0, 76,0, 76,0,0,0,  76,0, 76,0, 76,0,0,0,
-    76,0, 79,0, 72,0,0, 74,0, 76,0,0,0,0,0,
-    77,0, 77,0, 77,0,0, 77,0, 77,0, 76,0, 76,0,
-    76,0, 74,0, 74,0, 76,0, 74,0,0,0, 79,0,0,0,
-    76,0, 76,0, 76,0,0,0,  76,0, 76,0, 76,0,0,0,
-    76,0, 79,0, 72,0,0, 74,0, 76,0,0,0,0,0,
-    77,0, 77,0, 77,0,0, 77,0, 77,0, 76,0, 76,0,
-    79,0, 79,0, 77,0, 74,0, 72,0,0,0,0,0,0,0
-  ];
-  /* bass root per bar (8 eighths): C C C F / C G C G ... */
-  var BASS = [48,48,48,53, 48,43,48,43, 48,48,48,53, 48,43,48,48];
-  function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
-  function musicBoxNote(midi, at, vel) {
-    var f = midiHz(midi);
-    var partials = [[1, 1], [2, 0.32], [3.01, 0.12], [4.2, 0.05]];
-    for (var i = 0; i < partials.length; i++) {
-      var osc = audioCtx.createOscillator();
-      var g = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = f * partials[i][0];
-      var peak = vel * partials[i][1];
-      g.gain.setValueAtTime(0, at);
-      g.gain.linearRampToValueAtTime(peak, at + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 1.15);
-      osc.connect(g); g.connect(masterGain);
-      osc.start(at); osc.stop(at + 1.2);
-    }
-  }
-  function bassNote(midi, at) {
-    var osc = audioCtx.createOscillator();
-    var g = audioCtx.createGain();
-    osc.type = "triangle";
-    osc.frequency.value = midiHz(midi);
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(0.16, at + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + EIGHTH * 3.6);
-    osc.connect(g); g.connect(masterGain);
-    osc.start(at); osc.stop(at + EIGHTH * 3.8);
-  }
-  var bellBuffer = null;
-  function sleighTick(at, vel) {
-    if (!bellBuffer) {
-      var len = Math.floor(audioCtx.sampleRate * 0.09);
-      bellBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-      var data = bellBuffer.getChannelData(0);
-      for (var i = 0; i < len; i++)
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
-    }
-    var src = audioCtx.createBufferSource();
-    src.buffer = bellBuffer;
-    var hp = audioCtx.createBiquadFilter();
-    hp.type = "highpass"; hp.frequency.value = 6500;
-    var g = audioCtx.createGain();
-    g.gain.value = vel;
-    src.connect(hp); hp.connect(g); g.connect(masterGain);
-    src.start(at);
-  }
-  function scheduleMusic() {
-    while (nextNoteAt < audioCtx.currentTime + 0.38) {
-      var step = noteIdx % MELODY.length;
-      var midi = MELODY[step];
-      if (midi) musicBoxNote(midi, nextNoteAt, 0.34);
-      if (step % 8 === 0) bassNote(BASS[(step / 8) | 0], nextNoteAt);
-      if (step % 4 === 2) bassNote(BASS[(step / 8) | 0] + 7, nextNoteAt);
-      if (step % 2 === 0) sleighTick(nextNoteAt, step % 8 === 0 ? 0.1 : 0.055);
-      else sleighTick(nextNoteAt, 0.03);
-      nextNoteAt += EIGHTH;
-      noteIdx++;
-    }
-  }
+  var musicAudio = document.getElementById("musicAudio");
+  var musicPlaying = false, musicWasPlaying = false, musicErrTimer = null;
   function setMusicUi() {
     musicBtn.classList.toggle("playing", musicPlaying);
     musicBtn.setAttribute("aria-pressed", musicPlaying ? "true" : "false");
@@ -1526,32 +1475,28 @@
     musicBtn.dataset.state = musicPlaying ? "playing" : "paused";
   }
   function startMusic() {
-    if (!audioCtx) {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      audioCtx = new AC();
-      var comp = audioCtx.createDynamicsCompressor();
-      comp.threshold.value = -20; comp.ratio.value = 6;
-      masterGain = audioCtx.createGain();
-      masterGain.gain.value = 0.85;
-      masterGain.connect(comp); comp.connect(audioCtx.destination);
-    }
-    audioCtx.resume();
-    if (nextNoteAt < audioCtx.currentTime + 0.05)
-      nextNoteAt = audioCtx.currentTime + 0.08;
-    if (!musicTimer) musicTimer = setInterval(scheduleMusic, 110);
-    scheduleMusic();
-    musicPlaying = true;
-    setMusicUi();
+    var p = musicAudio.play();
+    if (p && p.then) {
+      p.then(function () { musicPlaying = true; setMusicUi(); },
+             function () {
+               musicPlaying = false; setMusicUi();
+               musicBtn.dataset.state = "error";
+               musicBtn.querySelector(".music-label").textContent = "再试一次";
+               clearTimeout(musicErrTimer);
+               musicErrTimer = setTimeout(setMusicUi, 2600);
+             });
+    } else { musicPlaying = true; setMusicUi(); }
   }
   function pauseMusic() {
+    musicAudio.pause();
     musicPlaying = false;
-    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
-    if (audioCtx) audioCtx.suspend();
     setMusicUi();
   }
   musicBtn.addEventListener("click", function () {
     if (musicPlaying) pauseMusic(); else startMusic();
+  });
+  musicAudio.addEventListener("error", function () {
+    if (musicPlaying) { musicPlaying = false; setMusicUi(); }
   });
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
@@ -2511,6 +2456,7 @@
   });
   var stream = null, hands = null, gestureGen = 0, starting = false;
   var inferBusy = false, lastInferAt = 0, targetFps = mobile ? 20 : 26, previewVisible = true;
+  var inferFpsCap = mobile ? 20 : 26;
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
@@ -2601,7 +2547,7 @@
       hands.send({ image: camVideo }).then(function () {
         var dur = performance.now() - started;
         if (dur > 75 && targetFps > 15) targetFps -= 3;
-        else if (dur < 34 && targetFps < 30) targetFps += 2;
+        else if (dur < 34 && targetFps < inferFpsCap) targetFps = Math.min(inferFpsCap, targetFps + 2);
       }, function () { /* transient inference error: keep going */ })
       .then(function () { inferBusy = false; });
     }
